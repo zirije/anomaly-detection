@@ -1,0 +1,86 @@
+#######################Genetic algorithm with optimization function for HOLT##########################
+
+#tutorial http://stats.seandolinar.com/genetic-algorithm-to-minimize-ols-regression-in-r/
+#install.packages('GA')
+library(GA)
+require(stats)
+require(caTools)
+require(TTR)
+library(data.table)
+library("lubridate")
+library("zoo")
+library(plotly)
+
+evaluation<- function(timedate, data, anomalies_start, anomalies_end, alpha_in, beta_in, gamma_in, delta_in, k_in, n_in)
+{
+x <- HoltWinters(x = ts(data$value, freq = 7),alpha=alpha_in, beta=beta_in, gamma=gamma_in, seasonal = c("additive"))
+#add elements to vector
+pred<-append(x$x[0:7],x$fitted[,"xhat"])
+k=2*as.integer(k_in)+1
+n=as.integer(n_in)
+correction<- append(0,runmean(abs(diff(x$x)), k))
+qt <-abs(x$x - pred)/correction
+mase<-runmean(qt, n)
+x1<- mase > delta_in
+s = c(timedate)
+L = c(x1)
+timeofanomalies<-s[L]
+test1 <- c(timeofanomalies)
+test <- as.POSIXct(test1,format="%Y-%m-%d %H:%M:%S")
+defined_anomalies<-length(anomalies_start)
+out=c()
+for(ann in test){
+  count=0
+  for(i in 1:length(anomalies_start)){
+    if(ann>anomalies_start[i] & ann < anomalies_end[i]){
+      count=count+1
+    }
+  }
+  out=append(out, count==0)
+}
+FP=table(out)["TRUE"]
+FP[is.na(FP)] <- 0
+out=c()
+for(i in 1:length(anomalies_start)){
+  count=0
+  for(ann in test){
+    if(ann>anomalies_start[i] & ann < anomalies_end[i]){
+      count=count+1
+    }
+  }
+    out=append(out, count==0)
+}
+TP=table(out)["FALSE"]
+TP[is.na(TP)] <- 0
+FN=table(out)["TRUE"]
+FN[is.na(FN)] <- 0
+final<-c(TP=TP, FP=FP, FN=FN)
+#return (final)
+print(TP)
+print(FP)
+print(FN)
+#plot(data)
+#plot(x)
+#plot(mase)
+#plot(x1)
+
+p1 <- plot_ly(data, x=timedate, y= data$value, type = 'scatter', mode = 'lines', name = 'Anomaly with fixed threshold=200')
+p11 <- plot_ly(data, x=timedate, y= pred, type = 'scatter', mode = 'lines', name = 'Anomaly with fixed threshold=250')
+p111 <- plot_ly(data, x=timedate, y= mase, type = 'scatter', mode = 'lines', name = 'Anomaly with fixed threshold=300')
+p1111 <- plot_ly(data, x=timedate, y= x1, type = 'scatter', mode = 'lines', name = 'Anomaly with fixed threshold=300')
+pp<- subplot(p1, p11, p111, p1111, nrows = 4, shareX=TRUE)
+return(pp)
+#return (FP+FN-100*TP)
+}
+setwd("C:/Users/User/Desktop/mydata")
+data <- read.csv("38396_25_01.csv")
+timedate <- as.POSIXct(data$timestamp, format="%m/%d/%Y %H:%M")
+anomalies<- read.csv("38396_anomalies_25_01.csv")
+anomalies_start <- as.POSIXct(anomalies$start, format="%m/%d/%Y %H:%M")
+anomalies_end <- as.POSIXct(anomalies$end, format="%m/%d/%Y %H:%M")
+
+ga.OLS <- ga(type='real-valued', min=c(0,0,0,5, 20, 5), max=c(1, 1, 1, 15, 400, 20), popSize=40, maxiter=20, names=c('alpha', 'beta', 'gamma', 'delta','k','n'), keepBest=T, fitness = function(b) -evaluation(timedate, data, anomalies_start, anomalies_end, b[1], b[2], b[3], b[4], b[5], b[6]), parallel = TRUE)
+ga.model <- summary(ga.OLS)
+ga.model
+
+evaluation(timedate, data, anomalies_start, anomalies_end, 0.9602935, 0.2872242, 0.7693113, 4.654380, 17.15555, 8.244347)
